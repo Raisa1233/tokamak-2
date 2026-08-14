@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>ITER Tokamak — Magnetic Field & Electrical Power Simulation</title>
+<style>
+  :root { --bg:#07111d; --panel:#0d1b2a; --panel2:#102438; --text:#eaf3ff; --muted:#9fb3c8; --accent:#55b7ff; --good:#54e39b; --warn:#ffd166; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:radial-gradient(circle at 50% 15%,#15314b 0,#07111d 55%); color:var(--text); }
+  .wrap { max-width:1500px; margin:auto; padding:18px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  .subtitle { color:var(--muted); margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns: 330px 1fr 300px; gap:14px; }
+  .panel { background:rgba(13,27,42,.92); border:1px solid #21405c; border-radius:14px; padding:16px; box-shadow:0 10px 30px rgba(0,0,0,.22); }
+  .panel h2 { font-size:15px; margin:0 0 14px; color:#d8eaff; }
+  .control { margin:17px 0; }
+  .labelrow { display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+  .value { font-weight:700; color:var(--accent); }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .ticks { display:flex; justify-content:space-between; color:#7189a0; font-size:10px; }
+  button { width:100%; border:0; border-radius:10px; padding:12px; font-weight:800; cursor:pointer; color:#06111b; background:var(--good); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .secondary { margin-top:8px; background:#1c354c; color:var(--text); }
+  #scene { height:590px; border-radius:12px; overflow:hidden; background:#020810; position:relative; }
+  #scene canvas { display:block; width:100%; height:100%; }
+  .sceneLabel { position:absolute; left:14px; top:12px; background:rgba(2,8,16,.72); padding:8px 10px; border-radius:8px; font-size:12px; color:#bcd2e8; }
+  .metric { background:linear-gradient(145deg,#10283d,#0b1827); border:1px solid #23435d; border-radius:12px; padding:14px; margin-bottom:10px; }
+  .metric .name { color:var(--muted); font-size:12px; }
+  .metric .num { font-size:28px; font-weight:900; margin-top:3px; }
+  .metric .unit { font-size:12px; color:var(--muted); }\n  #avgOut { font-size:34px; }\n  .plasmaKey { color:#ff9b5c; font-weight:700; }
+  .status { display:inline-flex; align-items:center; gap:7px; font-weight:800; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#65798d; }
+  .running .dot { background:var(--good); box-shadow:0 0 12px var(--good); }
+  .note { color:#8fa6bc; font-size:11px; line-height:1.45; margin-top:12px; }
+  .bottom { margin-top:14px; display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+  #chart { width:100%; height:300px; background:#081521; border-radius:10px; }
+  .tableWrap { max-height:300px; overflow:auto; border-radius:10px; border:1px solid #1d3a52; }
+  table { width:100%; border-collapse:collapse; font-size:11px; }
+  th,td { padding:7px 8px; border-bottom:1px solid #173149; text-align:right; white-space:nowrap; }
+  th { position:sticky; top:0; background:#102438; color:#cfe4f8; }
+  td:first-child,th:first-child { text-align:left; }
+  .legend { display:flex; gap:15px; color:#91a8bd; font-size:11px; margin-top:8px; }
+  .swatch { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:4px; }
+  @media(max-width:1100px){ .grid{grid-template-columns:1fr}.bottom{grid-template-columns:1fr} #scene{height:500px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ITER Tokamak — 30 s Interactive Simulation</h1>
+  <div class="subtitle">Explore how magnetic field strength affects simulated fusion and electrical power while controlling auxiliary heating and plasma density.</div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Simulation controls</h2>
+
+      <div class="control">
+        <div class="labelrow"><span>Magnetic field strength</span><span class="value" id="bVal" style="font-size:16px">1.000 T</span></div>
+        <input id="b" type="range" min="1" max="6" step="0.05" value="1">
+        <div class="ticks"><span>1 T</span><span>3.5 T</span><span>6 T</span></div>
+      </div>
+
+      <div class="control">
+        <div class="labelrow"><span>Auxiliary heating power</span><span class="value" id="auxVal">10.0 MW</span></div>
+        <input id="aux" type="range" min="0" max="50" step="0.5" value="10">
+        <div class="ticks"><span>0</span><span>25</span><span>50 MW</span></div>
+      </div>
+
+      <div class="control">
+        <div class="labelrow"><span>Plasma density</span><span class="value" id="nVal">1.00 × 10²⁰ m⁻³</span></div>
+        <input id="dens" type="range" min="0.5" max="2.0" step="0.01" value="1">
+        <div class="ticks"><span>0.50</span><span>1.25</span><span>2.00 ×10²⁰</span></div>
+      </div>
+
+      <button id="start">START 30-SECOND RUN</button>
+      <button id="reset" class="secondary">Reset run</button>
+
+      <div class="note">
+        <b>Fixed for the investigation:</b> ITER-like geometry and a 50/50 D-T fuel mix.
+        The model is an educational scaling model, not an engineering prediction of ITER.
+        For a fair magnetic-field experiment, keep auxiliary power and density fixed while changing only B.
+      </div>
+    </section>
+
+    <section class="panel">
+      <div id="scene">
+        <div class="sceneLabel">ITER-like 3D view • drag to rotate • scroll to zoom</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Live power and plasma state</h2>
+      <div class="metric"><div class="name">ELECTRICAL POWER OUTPUT</div><div class="num" id="gross">0.0</div><div class="unit">MW gross</div></div>\n      <div class="metric"><div class="name">AVERAGE ELECTRICAL POWER OUTPUT</div><div class="num" id="avgOut">0.00</div><div class="unit">MW average so far • starts at 0.00 and updates during the 30 s run</div></div>
+      <div class="metric"><div class="name">NET ELECTRICAL POWER</div><div class="num" id="net">0.0</div><div class="unit">MW after modeled plant load</div></div>
+      <div class="metric"><div class="name">FUSION POWER</div><div class="num" id="fusion">0.0</div><div class="unit">MW</div></div>
+      <div class="metric"><div class="name">PLASMA TEMPERATURE</div><div class="num" id="temp">0.0</div><div class="unit">keV (model estimate)</div></div>
+      <div class="metric"><div class="name">TIME</div><div class="num"><span id="time">0.0</span></div><div class="unit">seconds / 30 seconds</div></div>
+      <div class="metric"><div class="status" id="status"><span class="dot"></span><span>READY</span></div></div>
+    </section>
+  </div>
+
+  <div class="bottom">
+    <section class="panel">
+      <h2>Electrical power trend during the run</h2>
+      <canvas id="chart" width="900" height="300"></canvas>
+      <div class="legend">
+        <span><i class="swatch" style="background:#55b7ff"></i>Gross electrical power</span>
+        <span><i class="swatch" style="background:#54e39b"></i>Net electrical power</span>
+      </div>
+      <h2 style="margin-top:18px">Electrical power output vs magnetic field strength</h2>
+      <canvas id="fieldChart" width="900" height="300"></canvas>
+      <div class="legend"><span><i class="swatch" style="background:#ffd166"></i>30-second average electrical output for each completed run</span></div>
+    </section>
+
+    <section class="panel">
+      <h2>30-second run result</h2>
+      <div class="tableWrap">
+        <table>
+          <thead><tr><th>Magnetic field (T)</th><th>Auxiliary power (MW)</th><th>Density (10²⁰ m⁻³)</th><th>Average electrical output (MW)</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const box=document.getElementById('scene');
+const canvas=document.createElement('canvas'); canvas.style.width='100%'; canvas.style.height='100%'; box.appendChild(canvas);
+const ctx=canvas.getContext('2d');
+let W=900,H=590, running=false,startTime=0,raf=0,samples=[],lastRecord=-1,angle=0,zoom=1;
+function resize(){W=canvas.width=box.clientWidth*devicePixelRatio;H=canvas.height=box.clientHeight*devicePixelRatio;drawTokamak();}
+addEventListener('resize',resize);
+function v(id){return +document.getElementById(id).value}
+function labels(){document.getElementById('bVal').textContent=v('b').toFixed(3)+' T';document.getElementById('auxVal').textContent=v('aux').toFixed(1)+' MW';document.getElementById('nVal').textContent=v('dens').toFixed(2)+' × 10²⁰ m⁻³'}
+['b','aux','dens'].forEach(id=>document.getElementById(id).addEventListener('input',labels));labels();
+
+function model(B,aux,n){
+  const confinement=0.25+0.13*B+0.02*Math.sqrt(B);
+  const temp=2.0+1.8*Math.log1p(aux)+3.0*Math.log1p(confinement*2);
+  const reactivity=Math.pow(temp/10,2.05)*Math.exp(-15/Math.max(temp,1));
+  const fusion=950*Math.pow(n,2)*reactivity*Math.pow(B/5.3,0.60);
+  const gross=Math.max(0,fusion*0.36);
+  const plant=18+0.55*aux+0.45*B*B;
+  return {temp,fusion,gross,net:gross-plant};
+}
+function setMetrics(m,t){document.getElementById('gross').textContent=m.gross.toFixed(1);document.getElementById('net').textContent=m.net.toFixed(1);document.getElementById('fusion').textContent=m.fusion.toFixed(1);document.getElementById('temp').textContent=m.temp.toFixed(1);document.getElementById('time').textContent=t.toFixed(1)}
+function addFinalRow(s){
+ const tr=document.createElement('tr');
+ tr.innerHTML=`<td>${s.B.toFixed(3)}</td><td>${s.aux.toFixed(1)}</td><td>${s.n.toFixed(2)}</td><td>${s.avgGross.toFixed(2)}</td>`;
+ document.getElementById('rows').innerHTML='';
+ document.getElementById('rows').appendChild(tr);
+}
+function drawChart(){
+ const c=document.getElementById('chart'),d=c.getContext('2d'),w=c.clientWidth*devicePixelRatio,h=300*devicePixelRatio;c.width=w;c.height=h;d.clearRect(0,0,w,h);d.fillStyle='#081521';d.fillRect(0,0,w,h);
+ const p=40*devicePixelRatio, r=12*devicePixelRatio,t=16*devicePixelRatio,b=30*devicePixelRatio,iw=w-p-r,ih=h-t-b;
+ const max=Math.max(50,...samples.map(x=>Math.max(0,x.gross,x.net)))*1.15;
+ d.strokeStyle='#1b374d';d.lineWidth=1;
+ d.font=`${10*devicePixelRatio}px system-ui`;d.fillStyle='#8fa6bc';d.textAlign='right';
+ for(let i=0;i<=5;i++){let y=t+ih*i/5;d.beginPath();d.moveTo(p,y);d.lineTo(p+iw,y);d.stroke();d.fillText((max*(1-i/5)).toFixed(0),p-6*devicePixelRatio,y+3*devicePixelRatio)}
+ d.textAlign='center';for(let i=0;i<=6;i++){let x=p+iw*i/6;d.beginPath();d.moveTo(x,t);d.lineTo(x,t+ih);d.stroke();d.fillText((5*i).toFixed(0),x,h-8*devicePixelRatio)}
+ function line(key,dash){if(samples.length<2)return;d.strokeStyle=key==='gross'?'#55b7ff':'#54e39b';d.lineWidth=2.5*devicePixelRatio;d.setLineDash(dash?[6*devicePixelRatio,4*devicePixelRatio]:[]);d.beginPath();samples.forEach((s,i)=>{let x=p+iw*s.t/30,y=t+ih*(1-Math.max(0,s[key])/max);i?d.lineTo(x,y):d.moveTo(x,y)});d.stroke();d.setLineDash([])}
+ line('gross',false);line('net',true);
+}
+
+function drawFieldChart(){
+ const c=document.getElementById('fieldChart'),d=c.getContext('2d'),w=c.clientWidth*devicePixelRatio,h=300*devicePixelRatio;
+ c.width=w;c.height=h;d.clearRect(0,0,w,h);d.fillStyle='#081521';d.fillRect(0,0,w,h);
+ const p=48*devicePixelRatio,r=14*devicePixelRatio,t=18*devicePixelRatio,b=34*devicePixelRatio,iw=w-p-r,ih=h-t-b;
+ const maxX=6,minX=1,maxY=Math.max(10,...fieldRuns.map(x=>x.avg))*1.15;
+ d.strokeStyle='#1b374d';d.lineWidth=1;d.font=`${10*devicePixelRatio}px system-ui`;d.fillStyle='#8fa6bc';d.textAlign='right';
+ for(let i=0;i<=5;i++){let y=t+ih*i/5;d.beginPath();d.moveTo(p,y);d.lineTo(p+iw,y);d.stroke();d.fillText((maxY*(1-i/5)).toFixed(0),p-6*devicePixelRatio,y+3*devicePixelRatio)}
+ d.textAlign='center';
+ for(let i=0;i<=5;i++){let x=p+iw*i/5;d.beginPath();d.moveTo(x,t);d.lineTo(x,t+ih);d.stroke();d.fillText((minX+(maxX-minX)*i/5).toFixed(1),x,h-9*devicePixelRatio)}
+ if(fieldRuns.length){
+   d.strokeStyle='#ffd166';d.lineWidth=2.5*devicePixelRatio;d.beginPath();
+   fieldRuns.forEach((q,i)=>{let x=p+iw*(q.B-minX)/(maxX-minX),y=t+ih*(1-q.avg/maxY);i?d.lineTo(x,y):d.moveTo(x,y)});d.stroke();
+   fieldRuns.forEach(q=>{let x=p+iw*(q.B-minX)/(maxX-minX),y=t+ih*(1-q.avg/maxY);d.fillStyle='#ffd166';d.beginPath();d.arc(x,y,4*devicePixelRatio,0,Math.PI*2);d.fill()});
+ }
+ d.fillStyle='#9fb3c8';d.font=`${10*devicePixelRatio}px system-ui`;d.textAlign='center';d.fillText('Magnetic field strength (T)',p+iw/2,h-1*devicePixelRatio);
+ d.save();d.translate(11*devicePixelRatio,t+ih/2);d.rotate(-Math.PI/2);d.fillText('Average electrical power (MW)',0,0);d.restore();
+}
+function drawTokamak(){
+ const c=ctx,w=W,h=H;c.clearRect(0,0,w,h);c.fillStyle='#020810';c.fillRect(0,0,w,h);
+ const cx=w*.5,cy=h*.53,S=Math.min(w,h)*.075*zoom;
+ // starfield
+ for(let i=0;i<80;i++){let x=(i*97%w),y=(i*53%h);c.fillStyle='rgba(130,180,220,.35)';c.fillRect(x,y,2,2)}
+ // shadow
+ c.fillStyle='rgba(0,0,0,.35)';c.beginPath();c.ellipse(cx,cy+2.8*S,4.8*S,.65*S,0,0,Math.PI*2);c.fill();
+ // coils
+ for(let k=0;k<18;k++){let a=k*Math.PI*2/18+angle*.15;let x=cx+Math.cos(a)*3.15*S,y=cy+Math.sin(a)*.55*S; c.strokeStyle='#368bd2';c.lineWidth=.17*S;c.beginPath();c.ellipse(x,y,1.15*S,.72*S,a,0,Math.PI*2);c.stroke()}
+ // vessel
+ c.strokeStyle='rgba(180,195,210,.55)';c.lineWidth=.42*S;c.beginPath();c.ellipse(cx,cy,3.1*S,1.35*S,0,0,Math.PI*2);c.stroke();
+ c.strokeStyle='rgba(110,135,155,.45)';c.lineWidth=.13*S;c.beginPath();c.ellipse(cx,cy,2.45*S,1.02*S,0,0,Math.PI*2);c.stroke();
+ // plasma
+ const B=v('b'),aux=v('aux'),heat=Math.min(1,(B/6+aux/50)/2);
+ const grad=c.createRadialGradient(cx,cy,0,cx,cy,1.3*S);grad.addColorStop(0,'rgba(255,245,150,.95)');grad.addColorStop(.45,'rgba(255,100,30,.9)');grad.addColorStop(1,'rgba(255,20,0,.05)');
+ c.fillStyle=grad;c.beginPath();c.ellipse(cx,cy,2.15*S, .78*S,0,0,Math.PI*2);c.fill();
+ c.strokeStyle=`rgba(255,${Math.floor(90+100*heat)},50,.95)`;c.lineWidth=.22*S;c.beginPath();c.ellipse(cx,cy,2.2*S,.82*S,0,0,Math.PI*2);c.stroke();
+ // field lines
+ c.strokeStyle='rgba(85,183,255,.5)';c.lineWidth=.035*S;
+ for(let q=0;q<7;q++){c.beginPath();for(let i=0;i<=100;i++){let x=cx-2.45*S+i/100*4.9*S;let yy=cy+Math.sin(i/100*Math.PI*2+q*.8+angle)*(.16+q*.035)*S; i?c.lineTo(x,yy):c.moveTo(x,yy)}c.stroke()}
+ // central solenoid
+ c.fillStyle='#9ba9b5';c.fillRect(cx-.42*S,cy-1.65*S,.84*S,3.3*S);
+ c.strokeStyle='#ffd166';c.lineWidth=.12*S;for(let y=-1.45;y<=1.45;y+=.42){c.beginPath();c.ellipse(cx,cy+y*S,.55*S,.13*S,0,0,Math.PI*2);c.stroke()}
+ // divertor
+ c.fillStyle='#445361';for(let i=-2;i<=2;i++){c.save();c.translate(cx+i*.52*S,cy+1.35*S);c.rotate(i*.06);c.fillRect(-.28*S,-.09*S,.56*S,.18*S);c.restore()}
+ c.fillStyle='#c4d8ea';c.font=`bold ${13*devicePixelRatio}px system-ui`;c.textAlign='center';c.fillText('ITER-LIKE TOKAMAK',cx,cy-2.25*S); c.fillStyle='#ffb07a'; c.font=`bold ${11*devicePixelRatio}px system-ui`; c.fillText('PLASMA',cx,cy+0.08*S);
+}
+function reset(){running=false;cancelAnimationFrame(raf);samples=[];lastRecord=-1;document.getElementById('rows').innerHTML='';document.getElementById('avgOut').textContent='0.00';document.getElementById('start').disabled=false;drawFieldChart();document.getElementById('start').textContent='START 30-SECOND RUN';document.getElementById('status').innerHTML='<span class="dot"></span><span>READY</span>';let m=model(v('b'),v('aux'),v('dens'));setMetrics(m,0);drawChart();drawTokamak()}
+document.getElementById('reset').onclick=reset;
+document.getElementById('start').onclick=()=>{
+ if(running)return;reset();running=true;startTime=performance.now();document.getElementById('start').disabled=true;document.getElementById('start').textContent='RUNNING…';document.getElementById('status').innerHTML='<span class="dot"></span><span>RUNNING</span>';
+ function loop(now){let elapsed=(now-startTime)/1000,t=Math.min(30,elapsed),B=v('b'),aux=v('aux'),n=v('dens'),m=model(B,aux,n);setMetrics(m,t);angle+=.018;
+ if(Math.floor(t*10)!==lastRecord){
+ lastRecord=Math.floor(t*10);
+ let s={t,B,aux,n,...m};samples.push(s);
+ const avgSoFar=samples.reduce((a,x)=>a+x.gross,0)/samples.length;
+ document.getElementById('avgOut').textContent=avgSoFar.toFixed(2);
+ drawChart();
+}
+ drawTokamak();if(t<30)raf=requestAnimationFrame(loop);else{
+ running=false;
+ const avgGross=samples.length?samples.reduce((a,x)=>a+x.gross,0)/samples.length:0;
+ document.getElementById('avgOut').textContent=avgGross.toFixed(2);
+ addFinalRow({B,aux,n,avgGross});
+ const idx=fieldRuns.findIndex(x=>Math.abs(x.B-B)<0.0001 && Math.abs(x.aux-aux)<0.0001 && Math.abs(x.n-n)<0.0001);
+ if(idx>=0) fieldRuns[idx].avg=avgGross; else fieldRuns.push({B,aux,n,avg:avgGross});
+ fieldRuns.sort((a,b)=>a.B-b.B);
+ drawFieldChart();
+ document.getElementById('start').disabled=false;
+ document.getElementById('start').textContent='START 30-SECOND RUN';
+ document.getElementById('status').innerHTML='<span class="dot"></span><span>RUN COMPLETE</span>';
+}}
+ raf=requestAnimationFrame(loop)
+};
+box.addEventListener('wheel',e=>{e.preventDefault();zoom*=e.deltaY>0?.92:1.08;zoom=Math.max(.7,Math.min(1.5,zoom));drawTokamak()},{passive:false});
+let dragging=false,lastX=0;box.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX});box.addEventListener('pointerup',()=>dragging=false);box.addEventListener('pointermove',e=>{if(dragging){angle+=(e.clientX-lastX)*.008;lastX=e.clientX;drawTokamak()}});
+resize();reset();drawFieldChart();
+</script>
+</body>
+</html>
